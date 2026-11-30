@@ -122,7 +122,7 @@ function drawHeaderFooter(ctx: CanvasRenderingContext2D, theme: string, userName
   ctx.fillText(TEXT.copyright.text, CANVAS.width / 2, copyrightY);
 }
 
-type BookLines = { title: string[]; author: string; authorStyle: ReturnType<typeof listAuthorStyle>; comment: string[] };
+type BookLines = { title: string[]; author: FittedText; comment: string[] };
 
 /** 1 冊の本の文字（タイトル・作者・感想）を、指定した位置から縦に並べて描く */
 function drawBookText(
@@ -140,11 +140,13 @@ function drawBookText(
   ctx.font = font(TEXT.title);
   lines.title.forEach((line, i) => ctx.fillText(line, x, y + i * TEXT.title.lineHeight));
   y += (lines.title.length - 1) * TEXT.title.lineHeight;
-  if (lines.author) {
+  const { author } = lines;
+  if (author.lines.length) {
     y += LIST_TEXT.titleToAuthor;
     ctx.fillStyle = AUTHOR_COLOR;
-    ctx.font = font(lines.authorStyle);
-    ctx.fillText(lines.author, x, y);
+    ctx.font = font({ size: author.size, weight: TEXT.author.weight });
+    author.lines.forEach((line, i) => ctx.fillText(line, x, y + i * author.lineHeight));
+    y += (author.lines.length - 1) * author.lineHeight;
   }
   if (lines.comment.length) {
     y += LIST_TEXT.authorToComment;
@@ -159,10 +161,10 @@ function drawBookText(
 function blockExtent(lines: BookLines) {
   let last = (lines.title.length - 1) * TEXT.title.lineHeight;
   let bottomHalf = TEXT.title.lineHeight / 2;
-  if (lines.author) {
-    last += LIST_TEXT.titleToAuthor;
-    const { size, lineHeight } = lines.authorStyle;
-    bottomHalf = lineHeight ? lineHeight / 2 : size * 0.7;
+  const { author } = lines;
+  if (author.lines.length) {
+    last += LIST_TEXT.titleToAuthor + (author.lines.length - 1) * author.lineHeight;
+    bottomHalf = author.lineHeight / 2;
   }
   if (lines.comment.length) {
     last += LIST_TEXT.authorToComment + (lines.comment.length - 1) * TEXT.comment.lineHeight;
@@ -192,6 +194,51 @@ function wrapAt(
 const blockHeight = (title: FittedText, author: FittedText) =>
   title.lines.length * title.lineHeight +
   (author.lines.length ? GRID_TEXT.gapTitleAuthor + author.lines.length * author.lineHeight : 0);
+
+/** 作者を名前の区切り（「／」「/」の後ろ）で折り返す。1 人の名前が 1 行に入らないときだけ途中で切る */
+function wrapAuthor(ctx: CanvasRenderingContext2D, author: string, width: number): string[] {
+  const lines: string[] = [];
+  let line = '';
+  for (const name of author.split(/(?<=[／/])/)) {
+    if (line && ctx.measureText(line + name).width > width) {
+      lines.push(line);
+      line = '';
+    }
+    if (ctx.measureText(line + name).width > width) {
+      const wrapped = wrapText(ctx, line + name, width);
+      lines.push(...wrapped.slice(0, -1));
+      line = wrapped[wrapped.length - 1];
+    } else {
+      line += name;
+    }
+  }
+  lines.push(line);
+  return lines;
+}
+
+/**
+ * リスト型の作者：2 行まで折り返す。2 行に入らなければ 1px ずつ小さくし（行の高さも同じ割合で縮める）、
+ * 下限でも入らなければ 2 行目の末尾を「…」にする
+ */
+function fitListAuthor(
+  ctx: CanvasRenderingContext2D,
+  author: string,
+  width: number,
+  base: ReturnType<typeof listAuthorStyle>,
+): FittedText {
+  const ratio = (base.lineHeight ?? base.size * LIST_TEXT.authorLineHeightRatio) / base.size;
+  const maxLines = LIST_TEXT.authorMaxLines;
+  for (let size = base.size; ; size -= 1) {
+    ctx.font = font({ size, weight: base.weight });
+    const lines = wrapAuthor(ctx, author, width);
+    if (lines.length <= maxLines) return { size, lineHeight: size * ratio, lines };
+    if (size <= LIST_TEXT.authorMinSize) {
+      const kept = lines.slice(0, maxLines);
+      kept[maxLines - 1] = ellipsize(ctx, kept[maxLines - 1] + lines[maxLines], width);
+      return { size, lineHeight: size * ratio, lines: kept };
+    }
+  }
+}
 
 /**
  * グリッド型のタイトル・作者の文字サイズを決める。
@@ -286,17 +333,10 @@ export async function drawRecap(ctx: CanvasRenderingContext2D, input: RecapInput
 
     ctx.font = font(TEXT.title);
     const titleLines = title ? wrapText(ctx, title, width, TEXT.title.maxLines) : [];
-    // 作者は 1 行。入らなければ文字を小さくし、下限でも入らなければ末尾を「…」にする
-    const authorStyle = { ...listAuthorStyle(template.count) };
-    ctx.font = font(authorStyle);
-    while (author && authorStyle.size > LIST_TEXT.authorMinSize && ctx.measureText(author).width > width) {
-      authorStyle.size -= 1;
-      ctx.font = font(authorStyle);
-    }
-    const authorLine = author ? ellipsize(ctx, author, width) : '';
+    const authorLines = author ? fitListAuthor(ctx, author, width, listAuthorStyle(template.count)) : { size: 0, lineHeight: 0, lines: [] };
     ctx.font = font(TEXT.comment);
     const commentLines = comment ? wrapText(ctx, comment, width) : [];
-    const lines = { title: titleLines.length ? titleLines : [''], author: authorLine, authorStyle, comment: commentLines };
+    const lines = { title: titleLines.length ? titleLines : [''], author: authorLines, comment: commentLines };
 
     if (single) {
       drawBookText(ctx, lines, rect.y + rect.h + LIST_TEXT.single.titleOffset, CANVAS.width / 2, 'center', palette, textLeft);
