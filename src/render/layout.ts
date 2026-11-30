@@ -55,8 +55,11 @@ export const LIST_TEXT = {
   right: 1017,
   /** タイトル最終行の中心 → 作者の中心 */
   titleToAuthor: 52.5,
-  /** 作者が 1 行に入らないときに小さくする下限。これでも入らなければ末尾を「…」 */
+  /** 作者は 2 行まで。2 行に入らないときに小さくする下限。これでも入らなければ末尾を「…」 */
+  authorMaxLines: 2,
   authorMinSize: 20,
+  /** 作者の行の高さ（文字サイズに対する比率）。4 冊は TEXT.authorList4.lineHeight を使う */
+  authorLineHeightRatio: 4 / 3,
   /** 作者の中心 → 感想 1 行目の中心 */
   authorToComment: 58.5,
   /** 1 冊のとき：書影の下端からタイトル中心まで、感想の左右 */
