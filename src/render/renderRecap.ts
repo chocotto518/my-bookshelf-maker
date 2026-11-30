@@ -49,7 +49,7 @@ async function prepare(input: RecapInput) {
   const sample = Object.values(SAMPLE).join('') + TEXT.copyright.text;
   if (typeof document !== 'undefined' && document.fonts) {
     await Promise.all(
-      [TEXT.header, TEXT.footer, TEXT.title, GRID_TEXT.title, GRID_TEXT.author, { size: 20, weight: 600 }, { size: 20, weight: 400 }, TEXT.author, TEXT.authorList4, TEXT.comment, TEXT.copyright].map((style) =>
+      [TEXT.header, TEXT.footer, TEXT.title, GRID_TEXT.title, GRID_TEXT.author, { size: 20, weight: 600 }, { size: 20, weight: 400 }, { size: LIST_TEXT.authorMinSize, weight: TEXT.author.weight }, TEXT.author, TEXT.authorList4, TEXT.comment, TEXT.copyright].map((style) =>
         document.fonts.load(font(style), texts + sample).catch(() => []),
       ),
     );
@@ -286,8 +286,13 @@ export async function drawRecap(ctx: CanvasRenderingContext2D, input: RecapInput
 
     ctx.font = font(TEXT.title);
     const titleLines = title ? wrapText(ctx, title, width, TEXT.title.maxLines) : [];
-    const authorStyle = listAuthorStyle(template.count);
+    // 作者は 1 行。入らなければ文字を小さくし、下限でも入らなければ末尾を「…」にする
+    const authorStyle = { ...listAuthorStyle(template.count) };
     ctx.font = font(authorStyle);
+    while (author && authorStyle.size > LIST_TEXT.authorMinSize && ctx.measureText(author).width > width) {
+      authorStyle.size -= 1;
+      ctx.font = font(authorStyle);
+    }
     const authorLine = author ? ellipsize(ctx, author, width) : '';
     ctx.font = font(TEXT.comment);
     const commentLines = comment ? wrapText(ctx, comment, width) : [];
